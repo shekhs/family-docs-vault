@@ -44,6 +44,7 @@
   let members = [];
   let documents = [];
   let signedUrlCache = new Map();
+  let pdfThumbCache = new Map();
   let selectedMemberId = "all";
   let searchQuery = "";
   let activePreviewDoc = null;
@@ -306,14 +307,14 @@
         ${
           isPdf
             ? `<div class="doc-pdf-badge">
-                 <span style="font-size:34px;">📄</span>
-                 <span>${escapeHtml(doc.file_name || "PDF Document")}</span>
+                 <span style="font-size:32px;">📄</span>
+                 <span>Loading PDF preview...</span>
                </div>`
             : thumbUrl
               ? `<img src="${thumbUrl}" alt="${escapeHtml(doc.title)}" loading="lazy" />`
               : `<div class="doc-pdf-badge"><span>🖼️ Preview</span></div>`
         }
-        <span class="doc-tap-pill">Tap to View</span>
+        <span class="doc-tap-pill">Tap to Enlarge</span>
       </button>
 
       ${
@@ -354,6 +355,10 @@
     `;
 
     card.querySelector(".doc-thumb-btn").addEventListener("click", () => openPreview(doc, member));
+
+    if (isPdf) {
+      renderPdfThumbInto(card.querySelector(".doc-thumb-btn"), doc);
+    }
 
     const copyIdBtn = card.querySelector(".card-copy-id");
     if (copyIdBtn) {
@@ -447,6 +452,39 @@
     showToast("File downloaded & details copied to share!");
   }
 
+  async function renderPdfThumbInto(containerBtn, doc) {
+    const cachedUrl = pdfThumbCache.get(doc.storage_path);
+    if (cachedUrl) {
+      containerBtn.innerHTML = `<img src="${cachedUrl}" alt="${escapeHtml(doc.title)}" /><span class="doc-tap-pill">PDF &bull; Tap to Enlarge</span>`;
+      return;
+    }
+
+    const signedUrl = signedUrlCache.get(doc.storage_path);
+    if (!signedUrl || !window.pdfjsLib) {
+      containerBtn.innerHTML = `<div class="doc-pdf-badge"><span style="font-size:32px;">📄</span><span>${escapeHtml(doc.file_name || "PDF Document")}</span></div><span class="doc-tap-pill">Tap to Open</span>`;
+      return;
+    }
+
+    try {
+      if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      }
+      const pdf = await window.pdfjsLib.getDocument(signedUrl).promise;
+      const page = await pdf.getPage(1);
+      const viewport = page.getViewport({ scale: 1.0 });
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      pdfThumbCache.set(doc.storage_path, dataUrl);
+      containerBtn.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(doc.title)}" /><span class="doc-tap-pill">PDF &bull; Tap to Enlarge</span>`;
+    } catch (_) {
+      containerBtn.innerHTML = `<div class="doc-pdf-badge"><span style="font-size:32px;">📄</span><span>${escapeHtml(doc.file_name || "PDF Document")}</span></div><span class="doc-tap-pill">Tap to Open</span>`;
+    }
+  }
+
   // -------------------- Full-Screen Preview Modal --------------------
   async function openPreview(doc, member) {
     activePreviewDoc = { doc, member };
@@ -486,6 +524,35 @@
 
     const isPdf = (doc.mime_type || "").includes("pdf") || (doc.file_name || "").toLowerCase().endsWith(".pdf");
     if (isPdf) {
+      pvMedia.innerHTML = `<div class="preview-pdf-box">Rendering PDF pages...</div>`;
+      if (window.pdfjsLib) {
+        try {
+          if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+          }
+          const pdf = await window.pdfjsLib.getDocument(data.signedUrl).promise;
+          pvMedia.innerHTML = "";
+          const total = Math.min(pdf.numPages || 1, 5);
+          for (let p = 1; p <= total; p++) {
+            const page = await pdf.getPage(p);
+            const viewport = page.getViewport({ scale: 1.6 });
+            const canvas = document.createElement("canvas");
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+            pvMedia.appendChild(canvas);
+          }
+          const openLink = document.createElement("a");
+          openLink.href = data.signedUrl;
+          openLink.target = "_blank";
+          openLink.rel = "noopener";
+          openLink.className = "btn-primary btn-sm";
+          openLink.textContent = "Open Full PDF";
+          pvMedia.appendChild(openLink);
+          return;
+        } catch (_) {}
+      }
       pvMedia.innerHTML = `
         <div class="preview-pdf-box">
           <div style="font-size:40px;margin-bottom:8px;">📄</div>

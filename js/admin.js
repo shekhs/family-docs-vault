@@ -60,6 +60,8 @@
 
   let members = [];
   let documents = [];
+  let signedUrlCache = new Map();
+  let pdfThumbCache = new Map();
   let selectedMemberId = null;
   let currentUserEmail = "Family";
   let smartQueue = [];
@@ -167,6 +169,19 @@
     members = memRes.data || [];
     documents = docRes.data || [];
 
+    const paths = [];
+    documents.forEach((d) => {
+      if (d.thumb_path) paths.push(d.thumb_path);
+      if (d.storage_path) paths.push(d.storage_path);
+    });
+    const uniquePaths = Array.from(new Set(paths));
+    if (uniquePaths.length > 0) {
+      const { data: signedList } = await sb.storage.from(bucket).createSignedUrls(uniquePaths, 900);
+      (signedList || []).forEach((item) => {
+        if (item.path && item.signedUrl) signedUrlCache.set(item.path, item.signedUrl);
+      });
+    }
+
     if (!selectedMemberId || !members.some((m) => m.id === selectedMemberId)) {
       selectedMemberId = members.length ? members[0].id : null;
     }
@@ -242,6 +257,9 @@
         )
         .join("");
 
+      const isPdf = (doc.mime_type || "").includes("pdf") || (doc.file_name || "").toLowerCase().endsWith(".pdf");
+      const previewUrl = signedUrlCache.get(doc.thumb_path || doc.storage_path) || "";
+
       card.innerHTML = `
         <div class="saved-doc-top">
           <div>
@@ -249,6 +267,15 @@
             <div class="saved-doc-meta">${escapeHtml(doc.doc_type)} &bull; ${escapeHtml(doc.file_name || "file")}</div>
           </div>
           <button type="button" class="btn-outline btn-sm doc-save-changes">Save Edits</button>
+        </div>
+        <div class="saved-doc-preview">
+          ${
+            isPdf
+              ? `<span style="font-size:13px;color:#5a6862;">📄 Loading PDF preview...</span>`
+              : previewUrl
+                ? `<img src="${previewUrl}" alt="${escapeHtml(doc.title)}" loading="lazy" />`
+                : `<span style="font-size:13px;color:#5a6862;">🖼️ Preview unavailable</span>`
+          }
         </div>
         <div class="form-row">
           <input type="text" class="doc-edit-input edit-title" value="${escapeHtml(doc.title)}" placeholder="Title" />
@@ -293,7 +320,41 @@
       });
 
       savedDocsList.appendChild(card);
+      if (isPdf) {
+        renderSavedPdfPreview(card.querySelector(".saved-doc-preview"), doc);
+      }
     });
+  }
+
+  async function renderSavedPdfPreview(containerEl, doc) {
+    const cached = pdfThumbCache.get(doc.storage_path);
+    if (cached) {
+      containerEl.innerHTML = `<img src="${cached}" alt="${escapeHtml(doc.title)}" />`;
+      return;
+    }
+    const url = signedUrlCache.get(doc.storage_path);
+    if (!url || !window.pdfjsLib) {
+      containerEl.innerHTML = `<span style="font-size:13px;color:#5a6862;">📄 ${escapeHtml(doc.file_name || "PDF")}</span>`;
+      return;
+    }
+    try {
+      if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      }
+      const pdf = await window.pdfjsLib.getDocument(url).promise;
+      const page = await pdf.getPage(1);
+      const viewport = page.getViewport({ scale: 0.9 });
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+      pdfThumbCache.set(doc.storage_path, dataUrl);
+      containerEl.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(doc.title)}" />`;
+    } catch (_) {
+      containerEl.innerHTML = `<span style="font-size:13px;color:#5a6862;">📄 ${escapeHtml(doc.file_name || "PDF")}</span>`;
+    }
   }
 
   // -------------------- Smart Batch Upload & Auto-Routing --------------------
@@ -370,6 +431,29 @@
 
     smartQueue.push(...newItems);
     renderSmartQueue();
+
+    // Generate PDF page-1 previews for queued PDFs too
+    newItems.forEach(async (item) => {
+      if (!item.isImage && window.pdfjsLib) {
+        try {
+          if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+          }
+          const buf = await item.file.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+          const page = await pdf.getPage(1);
+          const viewport = page.getViewport({ scale: 0.9 });
+          const canvas = document.createElement("canvas");
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+          item.pdfPreviewDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+          const imgBox = document.querySelector(`[data-qid="${item.localId}"] .queue-preview-box`);
+          if (imgBox) imgBox.innerHTML = `<img src="${item.pdfPreviewDataUrl}" alt="${escapeHtml(item.file.name)}" />`;
+        } catch (_) {}
+      }
+    });
 
     // Analyze sequentially so phones don't run out of memory running 10 Tesseract workers simultaneously
     for (const item of newItems) {
@@ -476,14 +560,11 @@
       const showNewPerson = item.memberChoice === NEW_PERSON_SENTINEL;
       const showCustomType = item.docType === CUSTOM_TYPE_SENTINEL;
 
+      const queuePreviewSrc = item.previewUrl || item.pdfPreviewDataUrl || "";
+
       card.innerHTML = `
         <div class="queue-card-top">
           <div class="queue-file-info">
-            ${
-              item.previewUrl
-                ? `<img src="${item.previewUrl}" class="queue-thumb" alt="" />`
-                : `<div class="queue-thumb">📄</div>`
-            }
             <div>
               <div class="queue-filename">${escapeHtml(item.file.name)}</div>
               <div class="queue-status-row">
@@ -497,6 +578,14 @@
             </div>
           </div>
           <button type="button" class="q-remove-btn" title="Remove">&times;</button>
+        </div>
+
+        <div class="queue-preview-box">
+          ${
+            queuePreviewSrc
+              ? `<img src="${queuePreviewSrc}" alt="${escapeHtml(item.file.name)}" />`
+              : `<span style="font-size:13px;color:#5a6862;">📄 ${escapeHtml(item.file.name)}</span>`
+          }
         </div>
 
         <div class="queue-grid">

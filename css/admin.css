@@ -527,6 +527,50 @@ body {
   font-size: 22px;
 }
 
+.queue-preview-box {
+  width: 100%;
+  height: 165px;
+  border-radius: 12px;
+  background: #f4f6f5;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 6px;
+}
+
+.queue-preview-box img {
+  max-width: 100%;
+  max-height: 152px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+}
+
+.saved-doc-preview {
+  width: 100%;
+  height: 160px;
+  border-radius: 12px;
+  background: #f4f6f5;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 6px;
+}
+
+.saved-doc-preview img {
+  max-width: 100%;
+  max-height: 148px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+}
+
 .queue-filename {
   font-weight: 700;
   font-size: 13.5px;

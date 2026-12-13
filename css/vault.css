@@ -493,19 +493,23 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
-  background: var(--surface-soft);
-  padding: 0;
+  background: #f8faf9;
+  padding: 6px;
   cursor: pointer;
-  height: 175px;
+  height: 210px;
   position: relative;
   display: grid;
   place-items: center;
 }
 
-.doc-thumb-btn img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.doc-thumb-btn img,
+.doc-thumb-btn canvas {
+  max-width: 100%;
+  max-height: 196px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
   display: block;
 }
 
@@ -701,17 +705,26 @@ body {
 
 .preview-media {
   background: #141a18;
-  display: grid;
-  place-items: center;
-  max-height: 45svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  max-height: 48svh;
   overflow: auto;
 }
 
-.preview-media img {
+.preview-media img,
+.preview-media canvas {
   max-width: 100%;
-  max-height: 45svh;
+  height: auto;
+  border-radius: 8px;
   object-fit: contain;
   display: block;
+}
+
+.preview-media img {
+  max-height: 45svh;
 }
 
 .preview-pdf-box {
