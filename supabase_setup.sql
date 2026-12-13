@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS public.family_members (
   slug TEXT NOT NULL UNIQUE,
   relation TEXT DEFAULT '',
   avatar_emoji TEXT DEFAULT '👤',
+  match_keywords TEXT DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
