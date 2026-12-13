@@ -1,0 +1,18 @@
+name: Keep Supabase Awake
+
+on:
+  schedule:
+    # Run daily at 04:30 UTC (10:00 IST) to prevent 7-day inactivity pausing
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase Auth & REST health
+        run: |
+          curl -sfS \
+            -H "apikey: sb_publishable_ZE_xHfdF6D_grqrmOVLMcA_0mEAvj6h" \
+            "https://ezkvsmxtkuvkzocnharp.supabase.co/auth/v1/health"
+          echo ""

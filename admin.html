@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f4c3a" />
+  <title>Family Vault — Admin Upload Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+  <!-- Lock Screen -->
+  <section id="loginView" class="lock-screen hidden">
+    <div class="lock-card">
+      <div class="vault-shield">🔒</div>
+      <p class="eyebrow">Admin Upload Studio</p>
+      <h1 class="lock-title">Family Document Vault</h1>
+      <p class="lock-desc">Sign in to add or update Aadhaar, PAN, and important documents for your family.</p>
+
+      <form id="loginForm" class="lock-form">
+        <label class="field">
+          <span>Email</span>
+          <input type="email" id="emailInput" placeholder="family@email.com" autocomplete="email" required />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <div class="pw-wrap">
+            <input type="password" id="passwordInput" placeholder="Enter password" autocomplete="current-password" required />
+            <button type="button" id="togglePwBtn" class="pw-toggle">Show</button>
+          </div>
+        </label>
+        <p id="loginError" class="error-box hidden"></p>
+        <button type="submit" id="loginBtn" class="btn-primary btn-full">Sign In to Admin</button>
+      </form>
+
+      <div class="lock-footer">
+        <a href="index.html" class="back-link">&larr; Back to Family Vault</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Admin Dashboard -->
+  <div id="adminApp" class="admin-shell hidden">
+    <header class="admin-topbar">
+      <div class="topbar-left">
+        <div class="topbar-badge">🗂️</div>
+        <div>
+          <h1 class="topbar-title">Document Admin Studio</h1>
+          <p class="topbar-sub">Step 1: Pick a family member &bull; Step 2: Upload &amp; auto-scan text</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a href="index.html" class="btn-outline btn-sm">Open Vault View &#8599;</a>
+        <button id="logoutBtn" type="button" class="btn-ghost btn-sm">Lock</button>
+      </div>
+    </header>
+
+    <div class="admin-layout">
+      <!-- Family Members Sidebar -->
+      <aside class="members-sidebar">
+        <div class="sidebar-head">
+          <div>
+            <p class="eyebrow">Step 1 &bull; Member</p>
+            <h2>Family Members</h2>
+          </div>
+          <button id="addMemberBtn" type="button" class="btn-primary btn-sm">+ Member</button>
+        </div>
+        <div id="membersList" class="members-list"></div>
+      </aside>
+
+      <!-- Active Member Upload & Management -->
+      <main class="workspace">
+        <div id="emptyState" class="empty-card hidden">
+          <h2>Select or add a family member</h2>
+        </div>
+
+        <div id="memberWorkspace" class="hidden">
+          <section class="member-banner">
+            <div class="member-banner-left">
+              <div class="member-big-emoji" id="activeMemberEmoji">👨</div>
+              <div>
+                <h2 id="activeMemberName" class="member-banner-title">Father</h2>
+                <p id="activeMemberSub" class="member-banner-sub">0 documents saved</p>
+              </div>
+            </div>
+            <div class="member-banner-actions">
+              <button id="editMemberBtn" type="button" class="btn-outline btn-sm">Rename</button>
+              <button id="deleteMemberBtn" type="button" class="btn-danger-outline btn-sm">Delete</button>
+            </div>
+          </section>
+
+          <!-- Add Document Card -->
+          <section class="upload-card">
+            <div class="card-head">
+              <p class="eyebrow">Step 2 &bull; Add Document for <span id="step2MemberName">Member</span></p>
+              <h3>Upload Photo or PDF</h3>
+            </div>
+
+            <form id="docForm" class="doc-form">
+              <div class="field">
+                <span>Document Type</span>
+                <div class="type-chips" id="typeChips">
+                  <button type="button" class="chip active" data-type="Aadhaar Card">Aadhaar Card</button>
+                  <button type="button" class="chip" data-type="PAN Card">PAN Card</button>
+                  <button type="button" class="chip" data-type="Passport">Passport</button>
+                  <button type="button" class="chip" data-type="Driving License">Driving License</button>
+                  <button type="button" class="chip" data-type="Voter ID">Voter ID</button>
+                  <button type="button" class="chip" data-type="Bank / Insurance">Bank / Insurance</button>
+                  <button type="button" class="chip" data-type="Other">Other</button>
+                </div>
+              </div>
+
+              <div class="file-picker-box" id="filePickerBox">
+                <input type="file" id="docFileInput" accept="image/*,application/pdf" hidden />
+                <div class="picker-icon">📷 / 📄</div>
+                <p id="selectedFileLabel" class="picker-label">Tap to take a photo or choose an image / PDF</p>
+                <button type="button" id="chooseFileBtn" class="btn-outline btn-sm">Choose File or Camera</button>
+              </div>
+
+              <div id="ocrStatusBox" class="ocr-box hidden">
+                <span id="ocrStatusText">Reading text from document photo...</span>
+                <div class="ocr-bar"><div id="ocrFill" class="ocr-fill"></div></div>
+              </div>
+
+              <div class="form-row">
+                <label class="field">
+                  <span>Document Title *</span>
+                  <input type="text" id="docTitleInput" value="Aadhaar Card" placeholder="e.g., Aadhaar Card" required />
+                </label>
+                <label class="field">
+                  <span>ID / Document Number (for 1-tap Copy)</span>
+                  <input type="text" id="docNumberInput" placeholder="Auto-detected or type e.g. 1234 5678 9012" />
+                </label>
+              </div>
+
+              <label class="field">
+                <div class="label-between">
+                  <span>Copyable Document Text (Auto-scanned from photo, editable)</span>
+                  <button type="button" id="rescanBtn" class="link-btn hidden">Re-scan photo text</button>
+                </div>
+                <textarea id="docTextInput" rows="4" placeholder="Name, DOB, Address, ID details (users can copy this directly on phone)..."></textarea>
+              </label>
+
+              <label class="field">
+                <span>Short Note (optional)</span>
+                <input type="text" id="docNotesInput" placeholder="e.g., Front & back merged / Renewed 2026" />
+              </label>
+
+              <button type="submit" id="saveDocBtn" class="btn-primary btn-full">Save Document Securely</button>
+            </form>
+          </section>
+
+          <!-- Saved Documents List -->
+          <section class="saved-docs-section">
+            <h3>Saved Documents (<span id="savedDocsCount">0</span>)</h3>
+            <div id="savedDocsList" class="saved-docs-list"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add / Rename Member Modal -->
+  <div id="memberModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="memberModalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="memberModalTitle">Add Family Member</h3>
+        <button type="button" id="closeMemberModalBtn" class="icon-close">&times;</button>
+      </div>
+      <form id="memberModalForm" class="doc-form">
+        <input type="hidden" id="modalMemberId" />
+        <label class="field">
+          <span>Display Name *</span>
+          <input type="text" id="modalMemberName" placeholder="e.g., Father, Mother, Shikha, Ankit" required />
+        </label>
+        <div class="form-row">
+          <label class="field">
+            <span>Relation</span>
+            <input type="text" id="modalMemberRelation" placeholder="e.g., Father, Sister" />
+          </label>
+          <label class="field">
+            <span>Icon Emoji</span>
+            <input type="text" id="modalMemberEmoji" value="👤" maxlength="4" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelMemberModalBtn" class="btn-ghost btn-sm">Cancel</button>
+          <button type="submit" class="btn-primary btn-sm">Save Member</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

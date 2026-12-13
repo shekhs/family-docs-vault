@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f4c3a" />
+  <title>Family Document Vault</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/vault.css" />
+</head>
+<body>
+  <!-- Lock Screen (Private Auth Required) -->
+  <section id="loginView" class="lock-screen hidden">
+    <div class="lock-card">
+      <div class="vault-shield" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/>
+          <rect x="9" y="10.5" width="6" height="4.5" rx="1"/>
+          <path d="M10.5 10.5V9a1.5 1.5 0 0 1 3 0v1.5"/>
+        </svg>
+      </div>
+      <p class="eyebrow">Private Family Access</p>
+      <h1 class="lock-title">Family Document Vault</h1>
+      <p class="lock-desc">
+        Sign in to view, copy text, download, or share Aadhaar cards, PAN cards, and important documents.
+      </p>
+
+      <form id="loginForm" class="lock-form">
+        <label class="field">
+          <span>Email</span>
+          <input type="email" id="emailInput" placeholder="family@email.com" autocomplete="email" required />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <div class="pw-wrap">
+            <input type="password" id="passwordInput" placeholder="Enter password" autocomplete="current-password" required />
+            <button type="button" id="togglePwBtn" class="pw-toggle">Show</button>
+          </div>
+        </label>
+        <p id="loginError" class="error-box hidden"></p>
+        <button type="submit" id="loginBtn" class="btn-primary btn-full">Unlock Vault</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main Mobile-First Vault App -->
+  <div id="vaultApp" class="vault-app hidden">
+    <header class="app-header">
+      <div class="header-top">
+        <div class="brand">
+          <span class="brand-badge">🔒</span>
+          <div>
+            <h1 class="brand-title">Family Vault</h1>
+            <p class="brand-sub" id="userBadge">Signed in</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <a href="admin.html" class="btn-primary btn-sm">+ Add Docs</a>
+          <button id="logoutBtn" type="button" class="btn-ghost btn-sm">Lock</button>
+        </div>
+      </div>
+
+      <div class="search-bar-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          placeholder="Search Aadhaar, PAN, number, or text..."
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" type="button" class="clear-search hidden" aria-label="Clear search">&times;</button>
+      </div>
+
+      <!-- Sticky Member Switcher Pills -->
+      <nav class="member-tabs" id="memberTabs" aria-label="Family Members"></nav>
+    </header>
+
+    <main class="vault-main" id="vaultMain">
+      <div id="loadingState" class="state-card">Loading family documents...</div>
+      <div id="membersContainer" class="members-container"></div>
+    </main>
+  </div>
+
+  <!-- Full-Screen Document Preview Modal -->
+  <div id="previewModal" class="preview-modal hidden" role="dialog" aria-modal="true">
+    <div class="preview-backdrop" id="previewBackdrop"></div>
+    <div class="preview-sheet">
+      <div class="preview-header">
+        <div>
+          <span class="badge-doc" id="pvTypeBadge">Document</span>
+          <h2 id="pvTitle" class="pv-title">Document Title</h2>
+          <p id="pvMember" class="pv-sub"></p>
+        </div>
+        <button id="pvCloseBtn" type="button" class="icon-close" aria-label="Close preview">&times;</button>
+      </div>
+
+      <div class="preview-media" id="pvMedia"></div>
+
+      <div class="preview-details">
+        <div id="pvNumberRow" class="copy-id-box hidden">
+          <div>
+            <span class="copy-label">ID / Document Number</span>
+            <div class="copy-value" id="pvNumberVal"></div>
+          </div>
+          <button type="button" id="pvCopyNumberBtn" class="btn-copy">Copy ID</button>
+        </div>
+
+        <div id="pvTextWrap" class="pv-text-box hidden">
+          <div class="pv-text-head">
+            <span>Extracted / Saved Text</span>
+            <button type="button" id="pvCopyTextBtn" class="btn-copy">Copy Text</button>
+          </div>
+          <pre id="pvTextVal" class="pv-text-pre"></pre>
+        </div>
+
+        <p id="pvNotes" class="pv-notes hidden"></p>
+
+        <div class="preview-actions">
+          <button type="button" id="pvDownloadBtn" class="btn-outline">Download File</button>
+          <button type="button" id="pvShareBtn" class="btn-primary">Share Document</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/vault.js"></script>
+</body>
+</html>
