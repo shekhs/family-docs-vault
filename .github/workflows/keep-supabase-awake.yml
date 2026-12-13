@@ -2,17 +2,19 @@ name: Keep Supabase Awake
 
 on:
   schedule:
-    # Run daily at 04:30 UTC (10:00 IST) to prevent 7-day inactivity pausing
+    # Run daily at 04:30 UTC (10:00 IST) to keep Postgres active on Free Plan
     - cron: "30 4 * * *"
   workflow_dispatch:
 
 jobs:
-  ping-supabase:
+  ping-supabase-db:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Supabase Auth & REST health
+      - name: Run lightweight Postgres heartbeat query
         run: |
-          curl -sfS \
+          curl -sfS -X POST \
             -H "apikey: sb_publishable_ZE_xHfdF6D_grqrmOVLMcA_0mEAvj6h" \
-            "https://ezkvsmxtkuvkzocnharp.supabase.co/auth/v1/health"
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "https://ezkvsmxtkuvkzocnharp.supabase.co/rest/v1/rpc/heartbeat"
           echo ""

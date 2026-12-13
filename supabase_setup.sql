@@ -102,3 +102,16 @@ VALUES
   ('Sister', 'sister', 'Sister', '👧', 3),
   ('Me', 'me', 'Self', '🧑', 4)
 ON CONFLICT (slug) DO NOTHING;
+
+-- Lightweight Postgres heartbeat (returns only server timestamp, zero table access)
+CREATE OR REPLACE FUNCTION public.heartbeat()
+RETURNS TIMESTAMPTZ
+LANGUAGE SQL
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT NOW();
+$$;
+
+GRANT EXECUTE ON FUNCTION public.heartbeat() TO anon, authenticated;
