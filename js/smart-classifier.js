@@ -64,12 +64,13 @@ window.SmartDocEngine = (() => {
   async function extractTextFromPdf(file, onProgress) {
     if (!window.pdfjsLib) return "";
     try {
-      if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      if (window.VaultPdf) {
+        window.VaultPdf.configureWorker();
+      } else if (window.pdfjsLib.GlobalWorkerOptions) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "js/pdf.worker.min.js";
       }
       const buf = await file.arrayBuffer();
-      const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+      const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
       let fullText = "";
       const maxPages = Math.min(pdf.numPages || 1, 2);
       for (let p = 1; p <= maxPages; p++) {
@@ -208,7 +209,18 @@ window.SmartDocEngine = (() => {
       };
     }
 
-    // 7. Bank / Insurance
+    // 7. PRAN / NPS Card
+    if (/\bpran\b|permanent retirement|pfrda|national pension/.test(lower)) {
+      const pranNum = text.match(/\b[0-9]{12}\b/);
+      return {
+        docType: "Bank / Insurance",
+        title: "PRAN / NPS Card",
+        docNumber: pranNum ? pranNum[0] : "",
+        confidence: "high",
+      };
+    }
+
+    // 8. Bank / Insurance
     if (/ifsc|passbook|account\s*no|policy\s*no|insurance|lic\b|bank/.test(lower)) {
       const policyOrAcc = upper.match(/\b[0-9]{9,18}\b/);
       return {
@@ -219,15 +231,17 @@ window.SmartDocEngine = (() => {
       };
     }
 
-    // 8. Certificate / Marksheet
-    if (/certificate|marksheet|university|board of|birth|marriage|degree/.test(lower)) {
+    // 9. Certificate / Marksheet (including Vaccination Certificate)
+    if (/certificate|marksheet|university|board of|birth|marriage|degree|vaccine|vaccination|cowin|co-win/.test(lower)) {
       return {
         docType: "Certificate",
-        title: /birth/.test(lower)
-          ? "Birth Certificate"
-          : /marriage/.test(lower)
-            ? "Marriage Certificate"
-            : "Certificate",
+        title: /vaccine|vaccination|cowin|co-win/.test(lower)
+          ? "Vaccination Certificate"
+          : /birth/.test(lower)
+            ? "Birth Certificate"
+            : /marriage/.test(lower)
+              ? "Marriage Certificate"
+              : "Certificate",
         docNumber: "",
         confidence: "medium",
       };

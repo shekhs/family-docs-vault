@@ -270,10 +270,10 @@
         </div>
         <div class="saved-doc-preview">
           ${
-            isPdf
-              ? `<span style="font-size:13px;color:#5a6862;">📄 Loading PDF preview...</span>`
-              : previewUrl
-                ? `<img src="${previewUrl}" alt="${escapeHtml(doc.title)}" loading="lazy" />`
+            previewUrl && (!isPdf || doc.thumb_path)
+              ? `<img src="${previewUrl}" alt="${escapeHtml(doc.title)}" loading="lazy" />`
+              : isPdf
+                ? `<span style="font-size:13px;color:#5a6862;">📄 Loading PDF preview...</span>`
                 : `<span style="font-size:13px;color:#5a6862;">🖼️ Preview unavailable</span>`
           }
         </div>
@@ -320,7 +320,7 @@
       });
 
       savedDocsList.appendChild(card);
-      if (isPdf) {
+      if (isPdf && !doc.thumb_path) {
         renderSavedPdfPreview(card.querySelector(".saved-doc-preview"), doc);
       }
     });
@@ -332,28 +332,34 @@
       containerEl.innerHTML = `<img src="${cached}" alt="${escapeHtml(doc.title)}" />`;
       return;
     }
-    const url = signedUrlCache.get(doc.storage_path);
-    if (!url || !window.pdfjsLib) {
+    if (!window.VaultPdf) {
       containerEl.innerHTML = `<span style="font-size:13px;color:#5a6862;">📄 ${escapeHtml(doc.file_name || "PDF")}</span>`;
       return;
     }
     try {
-      if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      }
-      const pdf = await window.pdfjsLib.getDocument(url).promise;
-      const page = await pdf.getPage(1);
-      const viewport = page.getViewport({ scale: 0.9 });
-      const canvas = document.createElement("canvas");
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+      const { dataUrl, pdf } = await window.VaultPdf.renderFirstPageFromSupabase(sb, bucket, doc.storage_path);
       pdfThumbCache.set(doc.storage_path, dataUrl);
       containerEl.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(doc.title)}" />`;
-    } catch (_) {
-      containerEl.innerHTML = `<span style="font-size:13px;color:#5a6862;">📄 ${escapeHtml(doc.file_name || "PDF")}</span>`;
+
+      // Silently backfill thumb_path so future loads on phones are instant <img> tags
+      try {
+        const canvas = await window.VaultPdf.renderPageToCanvas(pdf, 1, 1.0);
+        const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.82));
+        if (blob) {
+          const thumbPath = `${doc.storage_path.replace(/\.[^.]+$/, "")}_thumb.jpg`;
+          const up = await sb.storage.from(bucket).upload(thumbPath, blob, { contentType: "image/jpeg", upsert: true });
+          if (!up.error) {
+            await sb.from("documents").update({ thumb_path: thumbPath }).eq("id", doc.id);
+            doc.thumb_path = thumbPath;
+          }
+        }
+      } catch (_) {}
+    } catch (err) {
+      if (err && err.name === "PasswordException") {
+        containerEl.innerHTML = `<span style="font-size:13px;color:#a67428;">🔐 Password-protected PDF</span>`;
+      } else {
+        containerEl.innerHTML = `<span style="font-size:13px;color:#5a6862;">📄 ${escapeHtml(doc.file_name || "PDF")}</span>`;
+      }
     }
   }
 
@@ -432,25 +438,15 @@
     smartQueue.push(...newItems);
     renderSmartQueue();
 
-    // Generate PDF page-1 previews for queued PDFs too
+    // Generate PDF page-1 previews & thumbnail blobs for queued PDFs
     newItems.forEach(async (item) => {
-      if (!item.isImage && window.pdfjsLib) {
+      if (!item.isImage && window.VaultPdf) {
         try {
-          if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-          }
-          const buf = await item.file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
-          const page = await pdf.getPage(1);
-          const viewport = page.getViewport({ scale: 0.9 });
-          const canvas = document.createElement("canvas");
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-          item.pdfPreviewDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+          const { dataUrl, blob } = await window.VaultPdf.renderFirstPageBlobFromFile(item.file, 1.0);
+          item.pdfPreviewDataUrl = dataUrl;
+          item.pdfThumbBlob = blob;
           const imgBox = document.querySelector(`[data-qid="${item.localId}"] .queue-preview-box`);
-          if (imgBox) imgBox.innerHTML = `<img src="${item.pdfPreviewDataUrl}" alt="${escapeHtml(item.file.name)}" />`;
+          if (imgBox) imgBox.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(item.file.name)}" />`;
         } catch (_) {}
       }
     });
@@ -807,6 +803,12 @@
           storagePath = `${basePath}_${safeName}`;
           const u1 = await sb.storage.from(bucket).upload(storagePath, item.file, { contentType: mimeType });
           if (u1.error) throw u1.error;
+
+          if (item.pdfThumbBlob) {
+            thumbPath = `${basePath}_thumb.jpg`;
+            const u2 = await sb.storage.from(bucket).upload(thumbPath, item.pdfThumbBlob, { contentType: "image/jpeg" });
+            if (u2.error) thumbPath = "";
+          }
         }
 
         const { error: dbErr } = await sb.from("documents").insert({

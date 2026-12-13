@@ -305,16 +305,16 @@
 
       <button type="button" class="doc-thumb-btn" aria-label="Open ${escapeHtml(doc.title)}">
         ${
-          isPdf
-            ? `<div class="doc-pdf-badge">
-                 <span style="font-size:32px;">📄</span>
-                 <span>Loading PDF preview...</span>
-               </div>`
-            : thumbUrl
-              ? `<img src="${thumbUrl}" alt="${escapeHtml(doc.title)}" loading="lazy" />`
+          thumbUrl && (!isPdf || doc.thumb_path)
+            ? `<img src="${thumbUrl}" alt="${escapeHtml(doc.title)}" loading="lazy" />`
+            : isPdf
+              ? `<div class="doc-pdf-badge">
+                   <span style="font-size:32px;">📄</span>
+                   <span>Loading PDF preview...</span>
+                 </div>`
               : `<div class="doc-pdf-badge"><span>🖼️ Preview</span></div>`
         }
-        <span class="doc-tap-pill">Tap to Enlarge</span>
+        <span class="doc-tap-pill">${isPdf ? "PDF • Tap to Enlarge" : "Tap to Enlarge"}</span>
       </button>
 
       ${
@@ -356,7 +356,7 @@
 
     card.querySelector(".doc-thumb-btn").addEventListener("click", () => openPreview(doc, member));
 
-    if (isPdf) {
+    if (isPdf && !doc.thumb_path) {
       renderPdfThumbInto(card.querySelector(".doc-thumb-btn"), doc);
     }
 
@@ -459,29 +459,68 @@
       return;
     }
 
-    const signedUrl = signedUrlCache.get(doc.storage_path);
-    if (!signedUrl || !window.pdfjsLib) {
+    if (!window.VaultPdf) {
       containerBtn.innerHTML = `<div class="doc-pdf-badge"><span style="font-size:32px;">📄</span><span>${escapeHtml(doc.file_name || "PDF Document")}</span></div><span class="doc-tap-pill">Tap to Open</span>`;
       return;
     }
 
     try {
-      if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      }
-      const pdf = await window.pdfjsLib.getDocument(signedUrl).promise;
-      const page = await pdf.getPage(1);
-      const viewport = page.getViewport({ scale: 1.0 });
-      const canvas = document.createElement("canvas");
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      const { dataUrl } = await window.VaultPdf.renderFirstPageFromSupabase(sb, bucket, doc.storage_path);
       pdfThumbCache.set(doc.storage_path, dataUrl);
       containerBtn.innerHTML = `<img src="${dataUrl}" alt="${escapeHtml(doc.title)}" /><span class="doc-tap-pill">PDF &bull; Tap to Enlarge</span>`;
-    } catch (_) {
-      containerBtn.innerHTML = `<div class="doc-pdf-badge"><span style="font-size:32px;">📄</span><span>${escapeHtml(doc.file_name || "PDF Document")}</span></div><span class="doc-tap-pill">Tap to Open</span>`;
+    } catch (err) {
+      if (err && err.name === "PasswordException") {
+        containerBtn.innerHTML = `<div class="doc-pdf-badge"><span style="font-size:30px;">🔐</span><span>Password-Protected PDF</span></div><span class="doc-tap-pill">Tap to Unlock</span>`;
+      } else {
+        containerBtn.innerHTML = `<div class="doc-pdf-badge"><span style="font-size:32px;">📄</span><span>${escapeHtml(doc.file_name || "PDF Document")}</span></div><span class="doc-tap-pill">Tap to Open</span>`;
+      }
+    }
+  }
+
+  async function renderPdfModalPages(doc, signedUrl, password) {
+    pvMedia.innerHTML = `<div class="preview-pdf-box">Rendering PDF pages...</div>`;
+    try {
+      const { data, error } = await sb.storage.from(bucket).download(doc.storage_path);
+      if (error || !data) throw error || new Error("Download failed");
+      const buf = new Uint8Array(await data.arrayBuffer());
+      const pdf = await window.VaultPdf.openPdfDocument(buf, password);
+      pvMedia.innerHTML = "";
+      const total = Math.min(pdf.numPages || 1, 5);
+      for (let p = 1; p <= total; p++) {
+        const canvas = await window.VaultPdf.renderPageToCanvas(pdf, p, 1.5);
+        pvMedia.appendChild(canvas);
+      }
+      const openLink = document.createElement("a");
+      openLink.href = signedUrl;
+      openLink.target = "_blank";
+      openLink.rel = "noopener";
+      openLink.className = "btn-primary btn-sm";
+      openLink.textContent = "Open Full PDF";
+      pvMedia.appendChild(openLink);
+    } catch (err) {
+      if (err && err.name === "PasswordException") {
+        pvMedia.innerHTML = `
+          <div class="preview-pdf-box">
+            <div style="font-size:32px;margin-bottom:8px;">🔐</div>
+            <p style="margin:0 0 10px;">This PDF is password-protected (e.g. e-Aadhaar / e-PAN).</p>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+              <input type="password" id="pdfPwInput" placeholder="Enter PDF password" style="padding:8px 12px;border-radius:8px;border:none;min-width:190px;" />
+              <button type="button" id="pdfUnlockBtn" class="btn-primary btn-sm">Unlock PDF</button>
+            </div>
+          </div>
+        `;
+        const pwIn = document.getElementById("pdfPwInput");
+        const unlockBtn = document.getElementById("pdfUnlockBtn");
+        unlockBtn.addEventListener("click", () => renderPdfModalPages(doc, signedUrl, pwIn.value));
+      } else {
+        pvMedia.innerHTML = `
+          <div class="preview-pdf-box">
+            <div style="font-size:40px;margin-bottom:8px;">📄</div>
+            <p style="margin:0 0 12px;">${escapeHtml(doc.file_name || doc.title)}</p>
+            <a href="${signedUrl}" target="_blank" rel="noopener" class="btn-primary btn-sm">Open PDF</a>
+          </div>
+        `;
+      }
     }
   }
 
@@ -524,42 +563,7 @@
 
     const isPdf = (doc.mime_type || "").includes("pdf") || (doc.file_name || "").toLowerCase().endsWith(".pdf");
     if (isPdf) {
-      pvMedia.innerHTML = `<div class="preview-pdf-box">Rendering PDF pages...</div>`;
-      if (window.pdfjsLib) {
-        try {
-          if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-              "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-          }
-          const pdf = await window.pdfjsLib.getDocument(data.signedUrl).promise;
-          pvMedia.innerHTML = "";
-          const total = Math.min(pdf.numPages || 1, 5);
-          for (let p = 1; p <= total; p++) {
-            const page = await pdf.getPage(p);
-            const viewport = page.getViewport({ scale: 1.6 });
-            const canvas = document.createElement("canvas");
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-            await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-            pvMedia.appendChild(canvas);
-          }
-          const openLink = document.createElement("a");
-          openLink.href = data.signedUrl;
-          openLink.target = "_blank";
-          openLink.rel = "noopener";
-          openLink.className = "btn-primary btn-sm";
-          openLink.textContent = "Open Full PDF";
-          pvMedia.appendChild(openLink);
-          return;
-        } catch (_) {}
-      }
-      pvMedia.innerHTML = `
-        <div class="preview-pdf-box">
-          <div style="font-size:40px;margin-bottom:8px;">📄</div>
-          <p style="margin:0 0 12px;">${escapeHtml(doc.file_name || doc.title)}</p>
-          <a href="${data.signedUrl}" target="_blank" rel="noopener" class="btn-primary btn-sm">Open PDF</a>
-        </div>
-      `;
+      await renderPdfModalPages(doc, data.signedUrl);
     } else {
       pvMedia.innerHTML = `<img src="${data.signedUrl}" alt="${escapeHtml(doc.title)}" />`;
     }
